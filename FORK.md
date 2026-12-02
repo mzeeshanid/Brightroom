@@ -116,6 +116,9 @@ Current base: **5.1.2**, released as **5.1.2-mz.3**. `git log 5.1.2..mz/main` li
 - Filter preset thumbnails are rendered from the unmirrored source, without
   source features.
 
+- Video edits are rendered through a Core Image video composition, so HDR video is
+  saved as SDR. Blur masks are painted on the first frame and stay fixed for the whole video.
+
 ## Building and testing
 
 - Tests run through the **`Brightroom-Package`** scheme; the per-target schemes have no test action.
@@ -154,6 +157,14 @@ App code that depends on this fork's API, which must change if the API does:
 - `BackgroundRemovalFeature.swift`: a `SourceFeatureType` holding a Vision subject
   mask made from `loadedState.editingSourceImage`, inserted at index 0 through
   `applyEdit`. Export switches JPEG to PNG while it's in the edit.
+- `Features/VideoEditor/VideoEditorView.swift` and `VideoEditExporter.swift`: the video
+  editor opens the same `toolbarMenu:` editor on the video's first frame (full size,
+  preferred track transform applied), lowers the edit with
+  `Edit.makeEditingDocument(orientedImageSize:)`, and applies it to every frame through
+  `ParametricVideoRenderer.makeVideoComposition(for:document:renderSizeMode: .featureOutput)`.
+  Crop rects therefore depend on the frame and the composition's source images sharing
+  one oriented coordinate space.
+- The app's Edit extension links all three Brightroom products and compiles both editors.
 - `AdjustSizeView.swift` and `ImageSizeAdjustment.swift` are app-only; Adjust Size
   is applied after Brightroom renders and isn't part of Brightroom's undo.
 
@@ -183,3 +194,5 @@ In the editor (Files → an image → Edit), in the Crop tool:
    matches the preview, including the flip.
 6. Remove Background: the canvas shows the cut-out; Flip keeps it aligned; Undo brings
    the background back and Redo removes it again; Done saves a transparent PNG.
+7. Files → a portrait iPhone video → Edit Video: crop, rotate and apply a filter, check
+   Preview from the menu, then Done. The saved video matches the preview, with its audio.
