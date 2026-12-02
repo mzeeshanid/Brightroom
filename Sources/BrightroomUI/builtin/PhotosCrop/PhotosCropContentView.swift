@@ -31,9 +31,12 @@ struct PhotosCropContentView: View {
   let options: SwiftUIPhotosCropView.Options
   let localizedStrings: SwiftUIPhotosCropView.LocalizedStrings
   let toolbarMenu: (@MainActor (PhotosCropEditorActions) -> AnyView)?
+  let hostTools: [PhotosCropHostTool]
   let onDone: @MainActor () -> Void
   let onCancel: @MainActor () -> Void
 
+  /// The host tool shown in place of the built-in mode, if any.
+  @State private var hostToolID: String?
   @State private var rotation: CropEditingState.Rotation?
   @State private var adjustmentAngle: CropEditingState.AdjustmentAngle?
   @State private var aspectRatioSelection: PhotosCropAspectRatioSelection
@@ -57,6 +60,8 @@ struct PhotosCropContentView: View {
     options: SwiftUIPhotosCropView.Options,
     localizedStrings: SwiftUIPhotosCropView.LocalizedStrings,
     toolbarMenu: (@MainActor (PhotosCropEditorActions) -> AnyView)? = nil,
+    hostTools: [PhotosCropHostTool] = [],
+    initialHostToolID: String? = nil,
     onDone: @escaping @MainActor () -> Void,
     onCancel: @escaping @MainActor () -> Void
   ) {
@@ -64,6 +69,10 @@ struct PhotosCropContentView: View {
     self.options = options
     self.localizedStrings = localizedStrings
     self.toolbarMenu = toolbarMenu
+    self.hostTools = hostTools
+    self._hostToolID = State(
+      initialValue: hostTools.first { $0.id == initialHostToolID }?.id
+    )
     self.onDone = onDone
     self.onCancel = onCancel
 
@@ -86,6 +95,7 @@ struct PhotosCropContentView: View {
     // The `toolbarMenu:` layout adds built-in undo/redo, rotate and flip
     // controls driven by the same actions the host menu receives.
     let hostActions = toolbarMenu == nil ? nil : editorActions
+    let hostTool = selectedHostTool
 
     NavigationStack {
       ZStack {
@@ -93,48 +103,64 @@ struct PhotosCropContentView: View {
           .ignoresSafeArea()
 
         VStack(spacing: 0) {
-          PhotosCropCanvasHost(
-            editingModel: model,
-            mode: editingMode,
-            blurMaskingState: blurMaskingState,
-            rotation: $rotation,
-            adjustmentAngle: $adjustmentAngle,
-            croppingAspectRatio: croppingAspectRatioBinding(
-              originalAspectRatio: originalAspectRatio
-            ),
-            resetAction: resetAction,
-            rotateAction: rotateAction,
-            applyAction: applyAction,
-            reloadAction: reloadAction,
-            adjustmentAngleCommitAction: adjustmentAngleCommitAction,
-            featureFocus: model.featureFocus(for: editingMode),
-            onCropStateChange: trackUnappliedCropChanges
-          )
+          ZStack {
+            PhotosCropCanvasHost(
+              editingModel: model,
+              mode: editingMode,
+              blurMaskingState: blurMaskingState,
+              rotation: $rotation,
+              adjustmentAngle: $adjustmentAngle,
+              croppingAspectRatio: croppingAspectRatioBinding(
+                originalAspectRatio: originalAspectRatio
+              ),
+              resetAction: resetAction,
+              rotateAction: rotateAction,
+              applyAction: applyAction,
+              reloadAction: reloadAction,
+              adjustmentAngleCommitAction: adjustmentAngleCommitAction,
+              featureFocus: model.featureFocus(for: editingMode),
+              onCropStateChange: trackUnappliedCropChanges
+            )
+            // Kept mounted under a host tool so its state and reloads carry on.
+            .opacity(hostTool == nil ? 1 : 0)
+            .allowsHitTesting(hostTool == nil)
+            .accessibilityHidden(hostTool != nil)
+
+            if let hostTool {
+              hostTool.canvas(editorActions)
+            }
+          }
           .layoutPriority(1)
 
-          PhotosCropControlHost(
-            mode: editingMode,
-            originalAspectRatio: originalAspectRatio,
-            aspectRatioSelection: aspectRatioSelection,
-            blurMaskingState: blurMaskingState,
-            filterPresets: options.filterPresets,
-            filterPreviewBaseImage: model.filterPreviewBaseImage,
-            currentEffects: model.currentEffects,
-            adjustmentParameter: adjustmentParameter,
-            localizedStrings: localizedStrings,
-            adjustmentAngle: adjustmentAngle,
-            isSelectingAspectRatio: isSelectingAspectRatio,
-            isLoaded: isLoaded,
-            transformActions: hostActions,
-            onSelectAspectRatio: selectAspectRatio,
-            onSetAdjustmentAngle: setAdjustmentAngle,
-            onCommitAdjustmentAngle: commitAdjustmentAngle,
-            onSetBrushDiameter: setBlurMaskingBrushDiameter,
-            onClearBlurMask: clearBlurMaskingLayer,
-            onSelectFilterPreset: selectFilterPreset,
-            onSelectAdjustmentParameter: selectAdjustmentParameter,
-            onSetAdjustmentValue: setAdjustmentValue
-          )
+          Group {
+            if let hostTool {
+              hostTool.controls(editorActions)
+            } else {
+              PhotosCropControlHost(
+                mode: editingMode,
+                originalAspectRatio: originalAspectRatio,
+                aspectRatioSelection: aspectRatioSelection,
+                blurMaskingState: blurMaskingState,
+                filterPresets: options.filterPresets,
+                filterPreviewBaseImage: model.filterPreviewBaseImage,
+                currentEffects: model.currentEffects,
+                adjustmentParameter: adjustmentParameter,
+                localizedStrings: localizedStrings,
+                adjustmentAngle: adjustmentAngle,
+                isSelectingAspectRatio: isSelectingAspectRatio,
+                isLoaded: isLoaded,
+                transformActions: hostActions,
+                onSelectAspectRatio: selectAspectRatio,
+                onSetAdjustmentAngle: setAdjustmentAngle,
+                onCommitAdjustmentAngle: commitAdjustmentAngle,
+                onSetBrushDiameter: setBlurMaskingBrushDiameter,
+                onClearBlurMask: clearBlurMaskingLayer,
+                onSelectFilterPreset: selectFilterPreset,
+                onSelectAdjustmentParameter: selectAdjustmentParameter,
+                onSetAdjustmentValue: setAdjustmentValue
+              )
+            }
+          }
           .frame(maxWidth: bottomControlMaxWidth)
           .frame(maxWidth: .infinity)
           .frame(height: bottomControlHeight)
@@ -143,8 +169,11 @@ struct PhotosCropContentView: View {
       .safeAreaInset(edge: .bottom) {
         PhotosCropModeToolbar(
           selection: editingMode,
+          hostTools: hostTools,
+          hostToolSelection: hostToolID,
           isLoaded: isLoaded,
-          onSelect: selectMode
+          onSelect: selectMode,
+          onSelectHostTool: selectHostTool
         )
       }
       .navigationTitle("")
@@ -157,6 +186,7 @@ struct PhotosCropContentView: View {
           hasCropChanges: model.hasCropChanges(),
           isDoneEnabled: isLoaded,
           mode: editingMode,
+          isHostToolSelected: hostTool != nil,
           isSelectingAspectRatio: isSelectingAspectRatio,
           onRotate: rotate,
           menu: hostActions.flatMap { actions in toolbarMenu.map { $0(actions) } },
@@ -182,6 +212,11 @@ struct PhotosCropContentView: View {
           isSelectingAspectRatio = false
         }
       }
+      .onChange(of: hostToolID) { _, id in
+        if id != nil {
+          isSelectingAspectRatio = false
+        }
+      }
       .accessibilityIdentifier("photos.crop")
     }
     // PhotosCrop is a dark, full-screen editor; keep system toolbar glass
@@ -199,6 +234,16 @@ struct PhotosCropContentView: View {
     }
   }
 
+  private var selectedHostTool: PhotosCropHostTool? {
+    hostToolID.flatMap { id in hostTools.first { $0.id == id } }
+  }
+
+  /// Whether the crop tool is the one on screen, rather than another mode or
+  /// a host tool over it.
+  private var isCropToolActive: Bool {
+    editingMode == .crop && hostToolID == nil
+  }
+
   private func rotate() {
     rotateAction()
   }
@@ -212,7 +257,7 @@ struct PhotosCropContentView: View {
     return PhotosCropEditorActions(
       canUndo: isLoaded && (editingModel.canUndo || hasUnappliedCropChanges),
       canRedo: isLoaded && editingModel.canRedo && hasUnappliedCropChanges == false,
-      canTransform: isLoaded && editingMode == .crop,
+      canTransform: isLoaded && isCropToolActive,
       onUndo: undo,
       onRedo: redo,
       onRotate: rotate(_:),
@@ -264,7 +309,7 @@ struct PhotosCropContentView: View {
   }
 
   private func rotate(_ direction: PhotosCropRotationDirection) {
-    guard editingMode == .crop else {
+    guard isCropToolActive else {
       return
     }
 
@@ -279,7 +324,7 @@ struct PhotosCropContentView: View {
   }
 
   private func mirror(_ axis: MirrorAxis) {
-    guard editingMode == .crop else {
+    guard isCropToolActive else {
       return
     }
 
@@ -299,7 +344,7 @@ struct PhotosCropContentView: View {
   }
 
   private func toggleAspectRatioControl() {
-    guard editingMode == .crop, isAspectRatioControlAvailable else {
+    guard isCropToolActive, isAspectRatioControlAvailable else {
       return
     }
 
@@ -333,19 +378,32 @@ struct PhotosCropContentView: View {
   }
 
   private func selectMode(_ mode: PhotosCropEditingMode) {
-    guard mode.isAvailable, editingMode != mode else {
+    guard mode.isAvailable, editingMode != mode || hostToolID != nil else {
       return
     }
 
-    if editingMode == .crop {
+    leaveCurrentTool()
+    hostToolID = nil
+    editingMode = mode
+  }
+
+  private func selectHostTool(_ id: String) {
+    guard hostToolID != id else {
+      return
+    }
+
+    leaveCurrentTool()
+    hostToolID = id
+  }
+
+  private func leaveCurrentTool() {
+    if isCropToolActive {
       applyAction()
     }
 
     // Leaving a tool commits its work as a checkpoint, so undo/redo steps at
     // tool granularity. The stack owns the whole feature-list history.
     editingModel.commitCurrentEditIfNeeded()
-
-    editingMode = mode
   }
 
   private func selectFilterPreset(_ preset: PresetFeature?) {
@@ -391,15 +449,34 @@ struct PhotosCropContentView: View {
   private struct PhotosCropModeToolbar: View {
 
     let selection: PhotosCropEditingMode
+    let hostTools: [PhotosCropHostTool]
+    let hostToolSelection: String?
     let isLoaded: Bool
     let onSelect: (PhotosCropEditingMode) -> Void
+    let onSelectHostTool: (String) -> Void
 
     var body: some View {
       let body = HStack(spacing: 12) {
+        ForEach(hostTools) { tool in
+          _Button(
+            title: tool.title,
+            systemImageName: tool.systemImageName,
+            accessibilityLabel: tool.title,
+            accessibilityIdentifier: "photos.crop.mode.host.\(tool.id)",
+            isSelected: hostToolSelection == tool.id,
+            isEnabled: isLoaded
+          ) {
+            onSelectHostTool(tool.id)
+          }
+        }
+
         ForEach(PhotosCropEditingMode.allCases) { mode in
           _Button(
-            mode: mode,
-            isSelected: selection == mode,
+            title: mode.title,
+            systemImageName: mode.systemImageName,
+            accessibilityLabel: mode.accessibilityLabel,
+            accessibilityIdentifier: mode.accessibilityIdentifier,
+            isSelected: hostToolSelection == nil && selection == mode,
             isEnabled: isLoaded && mode.isAvailable
           ) {
             onSelect(mode)
@@ -419,7 +496,10 @@ struct PhotosCropContentView: View {
 
     private struct _Button: View {
 
-      let mode: PhotosCropEditingMode
+      let title: String
+      let systemImageName: String
+      let accessibilityLabel: String
+      let accessibilityIdentifier: String
       let isSelected: Bool
       let isEnabled: Bool
       let action: () -> Void
@@ -428,13 +508,13 @@ struct PhotosCropContentView: View {
         Button(action: action) {
           VStack(spacing: 3) {
             ZStack(alignment: .top) {
-              Image(systemName: mode.systemImageName)
+              Image(systemName: systemImageName)
                 .font(.system(size: 18, weight: .regular))
                 .symbolRenderingMode(.monochrome)
                 .frame(width: 28, height: 28)
             }
 
-            Text(mode.title)
+            Text(title)
               .font(
                 .system(size: 11, weight: isSelected ? .semibold : .regular)
               )
@@ -446,9 +526,9 @@ struct PhotosCropContentView: View {
         }
         .disabled(!isEnabled)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mode.accessibilityLabel)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(isSelected ? "selected" : "not selected")
-        .accessibilityIdentifier(mode.accessibilityIdentifier)
+        .accessibilityIdentifier(accessibilityIdentifier)
       }
 
       private var foregroundStyle: Color {
@@ -675,6 +755,8 @@ private struct PhotosCropToolbar: ToolbarContent {
   let hasCropChanges: Bool
   let isDoneEnabled: Bool
   let mode: PhotosCropEditingMode
+  /// A host tool covers the mode, so its crop-only items are hidden.
+  let isHostToolSelected: Bool
   let isSelectingAspectRatio: Bool
   let onRotate: () -> Void
   /// Host-supplied menu content shown behind an ellipsis button in place of
@@ -752,7 +834,7 @@ private struct PhotosCropToolbar: ToolbarContent {
     }
 
     ToolbarItem(placement: .principal) {
-      if hasCropChanges && mode == .crop {
+      if hasCropChanges && mode == .crop && !isHostToolSelected {
         PhotosCropToolbarTextButton(
           title: localizedStrings.button_reset_title,
           accessibilityIdentifier: "photos.crop.reset",
@@ -770,20 +852,16 @@ private struct PhotosCropToolbar: ToolbarContent {
 
     ToolbarItem(placement: .topBarTrailing) {
       switch mode {
-      case .crop:
+      case .crop where !isHostToolSelected:
         PhotosCropToolbarIconButton(
           systemName: "aspectratio",
           accessibilityLabel: "Aspect Ratio",
           accessibilityIdentifier: "photos.crop.aspect",
-          isEnabled: isLoaded && mode == .crop,
+          isEnabled: isLoaded,
           isHighlighted: isSelectingAspectRatio,
           action: onToggleAspectRatio
         )
-      case .adjustments:
-        EmptyView()
-      case .blurMasking:
-        EmptyView()
-      case .filters:
+      case .crop, .adjustments, .blurMasking, .filters:
         EmptyView()
       }
     }

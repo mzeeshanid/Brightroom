@@ -78,6 +78,8 @@ public struct SwiftUIPhotosCropView: View {
   private let onDone: @MainActor () -> Void
   private let onCancel: @MainActor () -> Void
   private let toolbarMenu: (@MainActor (PhotosCropEditorActions) -> AnyView)?
+  private let hostTools: [PhotosCropHostTool]
+  private let initialHostToolID: String?
 
   public init(
     editingModel: PhotosCropEditingModel,
@@ -92,6 +94,8 @@ public struct SwiftUIPhotosCropView: View {
     self.onDone = onDone
     self.onCancel = onCancel
     self.toolbarMenu = nil
+    self.hostTools = []
+    self.initialHostToolID = nil
   }
 
   /// Creates the editor with a host-supplied toolbar menu.
@@ -103,10 +107,15 @@ public struct SwiftUIPhotosCropView: View {
   /// This layout also shows Cancel and Done as icons, Undo and Redo buttons
   /// between Cancel and the ellipsis, and Rotate and Flip menus either side of
   /// the crop tool's straighten slider.
+  ///
+  /// `hostTools` come first in the mode toolbar; the editor opens on the one
+  /// identified by `initialHostToolID`, or on Crop.
   public init<MenuContent: View>(
     editingModel: PhotosCropEditingModel,
     options: Options = .init(),
     localizedStrings: LocalizedStrings = .init(),
+    hostTools: [PhotosCropHostTool] = [],
+    initialHostToolID: String? = nil,
     @ViewBuilder toolbarMenu: @escaping @MainActor (PhotosCropEditorActions) -> MenuContent,
     onDone: @escaping @MainActor () -> Void,
     onCancel: @escaping @MainActor () -> Void
@@ -117,6 +126,8 @@ public struct SwiftUIPhotosCropView: View {
     self.onDone = onDone
     self.onCancel = onCancel
     self.toolbarMenu = { AnyView(toolbarMenu($0)) }
+    self.hostTools = hostTools
+    self.initialHostToolID = initialHostToolID
   }
 
   public var body: some View {
@@ -125,6 +136,8 @@ public struct SwiftUIPhotosCropView: View {
       options: options,
       localizedStrings: localizedStrings,
       toolbarMenu: toolbarMenu,
+      hostTools: hostTools,
+      initialHostToolID: initialHostToolID,
       onDone: onDone,
       onCancel: onCancel
     )

@@ -39,7 +39,7 @@ app build may still resolve.
 
 ## Patches
 
-Current base: **5.1.2**, released as **5.1.2-mz.3**. `git log 5.1.2..mz/main` lists them.
+Current base: **5.1.2**, released as **5.1.2-mz.4**. `git log 5.1.2..mz/main` lists them.
 
 | Patch | Files | Why | Upstream PR |
 | --- | --- | --- | --- |
@@ -50,6 +50,7 @@ Current base: **5.1.2**, released as **5.1.2-mz.3**. `git log 5.1.2..mz/main` li
 | Host toolbar menu for `SwiftUIPhotosCropView` | `builtin/PhotosCrop/PhotosCropEditorActions.swift` (new), `SwiftUIPhotosCropView.swift`, `PhotosCropContentView.swift`, `PhotosCropEditingModel.swift` | Ellipsis menu replacing the Rotate button, with undo/redo, rotate and mirror | — |
 | Add `SourceFeatureType` and `PhotosCropEditorActions.applyEdit(_:)` | `BrightroomParametric/SourceFeature.swift` (new), `MirrorFeature.swift`, `EditingStack.Edit+Mirror.swift`, `CropViewDocument.swift`, `PhotosCropEditorActions.swift`, `PhotosCropContentView.swift`, `PhotosCropEditingModel.swift`, `Tests/BrightroomParametricTests/SourceFeatureTests.swift` | Host-defined source-domain features (the app's background removal) that the canvas shows and undo covers | — |
 | Built-in undo/redo, rotate and flip controls in the `toolbarMenu:` layout | `PhotosCropContentView.swift`, `SwiftUIPhotosCropView.swift` | Icon Cancel/Done, Undo/Redo beside Cancel, Rotate and Flip menus either side of the straighten slider | — |
+| Host tools in the mode toolbar | `builtin/PhotosCrop/PhotosCropHostTool.swift` (new), `PhotosCropContentView.swift`, `SwiftUIPhotosCropView.swift` | The app's video Trim tool, first in the bar, with its own canvas and controls | — |
 | This file | `FORK.md` | — | — |
 
 ## Design decisions to keep when resolving conflicts
@@ -109,6 +110,14 @@ Current base: **5.1.2**, released as **5.1.2-mz.3**. `git log 5.1.2..mz/main` li
   (`button_undo_title` … `button_flip_vertical_title`) and double as
   accessibility labels for the icon buttons. The host menu shouldn't repeat them.
 
+- **Host tools sit over a mounted crop canvas.** `PhotosCropHostTool` (only in the
+  `toolbarMenu:` initializer, via `hostTools:` and `initialHostToolID:`) shows its canvas in
+  a ZStack above `PhotosCropCanvasHost`, which is hidden but stays mounted so its state,
+  `ApplyAction` and `ReloadAction` keep working. Selecting any tool goes through the same
+  `leaveCurrentTool()` as switching built-in modes (apply the pending crop if Crop is
+  active, then commit a checkpoint). While a host tool is selected, `editingMode` keeps
+  the last built-in mode, `canTransform` is false, and Reset and Aspect Ratio are hidden.
+
 ## Known limitations
 
 - Reset restores the crop but not the mirror; Undo removes a mirror.
@@ -164,6 +173,10 @@ App code that depends on this fork's API, which must change if the API does:
   `ParametricVideoRenderer.makeVideoComposition(for:document:renderSizeMode: .featureOutput)`.
   Crop rects therefore depend on the frame and the composition's source images sharing
   one oriented coordinate space.
+  The editor opens on the app's Trim host tool (`VideoTrimTool.swift`), which plays the
+  whole video with the edit applied, trims, mutes and saves frames. Trim and mute are
+  app state outside Brightroom's undo; export builds an `AVMutableComposition` of the kept
+  range (without audio when muted) and applies the document to it.
 - The app's Edit extension links all three Brightroom products and compiles both editors.
 - `AdjustSizeView.swift` and `ImageSizeAdjustment.swift` are app-only; Adjust Size
   is applied after Brightroom renders and isn't part of Brightroom's undo.
@@ -196,3 +209,7 @@ In the editor (Files → an image → Edit), in the Crop tool:
    the background back and Redo removes it again; Done saves a transparent PNG.
 7. Files → a portrait iPhone video → Edit Video: crop, rotate and apply a filter, check
    Preview from the menu, then Done. The saved video matches the preview, with its audio.
+8. Edit Video opens on Trim, first in the mode bar: drag the handles and play (it stops at
+   the end), Mute, Save Frame (a JPEG appears next to the video with the edit applied, and
+   the editor stays open), switch to Crop and back (the player shows the crop), then Done:
+   the video is trimmed and silent.
